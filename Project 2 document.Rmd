@@ -1,0 +1,169 @@
+---
+title: "Project 2"
+author: "Hang Xu"
+date: "2025-11-16"
+output:
+  word_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,        
+  message = FALSE,     
+  warning = FALSE     
+)
+library(tidyverse)
+library(lubridate)
+```
+
+## Introduction
+Sickle cell disease (SCD) is a genetic blood disorder, and environmental exposures such as air pollution may worsen symptoms. This project examines air pollutant concentrations measured at the RDU airport from 2018–2020.
+
+## Data Processing Summary
+Daily CO, O3, and PM2.5 measurements for 2018–2020 were cleaned using a custom function. The function renames variables, formats dates, removes duplicates, sets negative values to zero, and calculates daily averages. The three datasets were then merged and monthly averages were computed for visualization.
+
+## Results
+
+```{r read dataset}
+library(readr)
+
+air18 <- read_csv("AQ_2018.csv")
+air19 <- read_csv("AQ_2019.csv")
+air20 <- read_csv("AQ_2020.csv")
+
+```
+
+
+```{r create the function}
+library(dplyr)
+
+process_air <- function(df) {
+  
+  # rename the variables into the concise and accurate forms
+  df <- df %>%
+    rename(
+      date = Date,
+      co   = `Daily Max 8-hour CO Concentration`,
+      pm25 = `Daily Mean PM2.5 Concentration`,
+      o3   = `Daily Max 8-hour Ozone Concentration`
+    )
+  
+  # format the date
+  df <- df %>%
+    mutate(date = as.Date(date, format = "%m/%d/%Y"))
+  
+  # remove duplicate rows
+  df <- df %>% distinct()
+  
+  # set the negative numbers to zero
+  for (v in c("co", "pm25", "o3")) {
+    df[[v]][ df[[v]] < 0 ] <- 0
+  }
+  
+  # calculate the daily average for three air variables 
+  df <- df %>%
+    group_by(date) %>%
+    summarize(
+      co   = mean(co, na.rm = TRUE),
+      pm25 = mean(pm25, na.rm = TRUE),
+      o3   = mean(o3, na.rm = TRUE)
+    ) %>%
+    ungroup()
+  
+  return(df)
+}
+
+```
+
+```{r run the functions for three datasets}
+air18 <- process_air(air18)
+air19 <- process_air(air19)
+air20 <- process_air(air20)
+
+```
+
+```{r merge-datasets}
+# Add year information
+air18$year <- 2018
+air19$year <- 2019
+air20$year <- 2020
+
+# Merge three datasets
+air_all <- bind_rows(air18, air19, air20)
+
+# Create month variables
+library(lubridate)
+air_all$month <- month(air_all$date)
+air_all$month_name <- month(air_all$date, label = TRUE)
+```
+
+
+```{r set the months into English}
+invisible(Sys.setlocale("LC_TIME", "C"))
+air_all$month_name <- month(air_all$date, label = TRUE)
+
+```
+```{r plot1, fig.cap="Figure 1. Monthly Average CO and O3 (2018–2020)", fig.align='center', out.width='80%'}
+library(dplyr)
+library(ggplot2)
+
+plot1_data <- air_all %>%
+  group_by(month) %>%
+  summarize(
+    co_mean = mean(co, na.rm = TRUE),
+    o3_mean = mean(o3, na.rm = TRUE),
+    co_se = sd(co, na.rm = TRUE) / sqrt(n()),
+    o3_se = sd(o3, na.rm = TRUE) / sqrt(n())
+  ) %>%
+  mutate(
+    co_low = co_mean - 1.96 * co_se,
+    co_up  = co_mean + 1.96 * co_se,
+    o3_low = o3_mean - 1.96 * o3_se,
+    o3_up  = o3_mean + 1.96 * o3_se
+  )
+
+ggplot(plot1_data, aes(x = month)) +
+  geom_line(aes(y = co_mean, color = "CO"), linewidth = 1) +
+  geom_ribbon(aes(ymin = co_low, ymax = co_up, fill = "CO"), alpha = 0.15) +
+  geom_line(aes(y = o3_mean, color = "O3"), linewidth = 1) +
+  geom_ribbon(aes(ymin = o3_low, ymax = o3_up, fill = "O3"), alpha = 0.15) +
+  scale_x_continuous(breaks = 1:12, labels = month.abb) +
+  scale_color_manual(values = c("CO" = "#1b9e77", "O3" = "#d95f02"), name = "Pollutant") +
+  scale_fill_manual(values = c("CO" = "#1b9e77", "O3" = "#d95f02"), name = "Pollutant") +
+  labs(
+    title = "Monthly Average CO and O3 (2018–2020)",
+    x = "Month", y = "Concentration (ppm)"
+  ) +
+  theme_minimal(base_size = 14)
+
+```
+
+
+```{r plot2, fig.cap="Figure 2. Monthly PM2.5 Concentration by Year (2018–2020)", fig.align='center', out.width='80%'}
+plot2_data <- air_all %>%
+  group_by(year, month) %>%
+  summarize(
+    pm25_mean = mean(pm25, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+ggplot(plot2_data, aes(x = month, y = pm25_mean, color = factor(year))) +
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 2) +
+  scale_color_manual(values = c("2018" = "#1b9e77",
+                                "2019" = "#7570b3",
+                                "2020" = "#d95f02"),
+                     name = "Year") +
+  scale_x_continuous(breaks = 1:12, labels = month.abb) +
+  labs(
+    title = "Monthly PM2.5 Concentration by Year (2018–2020)",
+    x = "Month",
+    y = "PM2.5 (ug/m3)"
+  ) +
+  theme_minimal(base_size = 14)
+
+```
+
+
+
